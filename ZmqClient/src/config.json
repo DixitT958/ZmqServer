@@ -1,0 +1,10 @@
+{
+  "rcv_timeout_ms": 2000,
+  "snd_timeout_ms": 2000,
+  "linger_ms": 0,
+  "reconnect_ivl": 100,
+  "reconnect_ivl_max": 1000,
+  "heartbeat_ivl": 1000,
+  "heartbeat_timeout": 3000,
+  "heartbeat_ttl": 3
+}

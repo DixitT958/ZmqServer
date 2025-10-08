@@ -76,38 +76,63 @@ void ZmqServer::runLoop() {
 
 void ZmqServer::processMessages() {
     zmq::pollitem_t items[] = {
-        {static_cast<void*>(m_socket), 0, ZMQ_POLLIN, 0}
+        { static_cast<void*>(m_socket), 0, ZMQ_POLLIN, 0 }
     };
-    
+
     try {
         zmq::poll(items, 1, std::chrono::milliseconds(m_pollTimeoutMs));
-        if (items[0].revents & ZMQ_POLLIN) {
-            zmq::message_t clientIdMsg;
-            zmq::message_t delimiterMsg;
-            zmq::message_t requestMsg;
-            
-            if (m_socket.recv(clientIdMsg, zmq::recv_flags::none) &&
-                m_socket.recv(delimiterMsg, zmq::recv_flags::none) &&
-                m_socket.recv(requestMsg, zmq::recv_flags::none)) {
-                
-                std::string clientId(static_cast<char*>(clientIdMsg.data()), clientIdMsg.size());
-                std::string request(static_cast<char*>(requestMsg.data()), requestMsg.size());
-                
-                std::cout << "[ZmqServer] Received from " << clientId << ": " << request << std::endl;
-                
-                if (m_requestHandler) {
-                    std::string response = m_requestHandler(request);
-                    
-                    sendResponse(clientId, response);
+
+        if (items[0].revents & ZMQ_POLLIN) 
+        {
+            std::vector<zmq::message_t> frames;
+            while (true) 
+            {
+                zmq::message_t frame;
+                if (!m_socket.recv(frame, zmq::recv_flags::none))
+                    return;
+                frames.push_back(std::move(frame));
+                if (!m_socket.get(zmq::sockopt::rcvmore))
+                    break;
+            }
+
+            if (frames.size() < 2) return;
+
+            std::string clientId(static_cast<char*>(frames[0].data()), frames[0].size());
+            std::string request(static_cast<char*>(frames.back().data()), frames.back().size());
+
+            std::cout << "[ZmqServer] Received from " << clientId << ": " << request << std::endl;
+
+            if (m_requestHandler) {
+                std::string response;
+                try 
+                {
+                    response = m_requestHandler(request);
+                } 
+                catch (const std::exception& e) 
+                {
+                    response = "{\"error\":\"" + std::string(e.what()) + "\",\"status\":\"error\"}";
                 }
+
+                m_socket.send(zmq::buffer(clientId), zmq::send_flags::sndmore);
+
+                for (size_t i = 1; i < frames.size() - 1; ++i)
+                    m_socket.send(frames[i], zmq::send_flags::sndmore);
+
+                zmq::message_t replyMsg(response.begin(), response.end());
+                m_socket.send(replyMsg, zmq::send_flags::none);
+
+                std::cout << "[ZmqServer] Sent to " << clientId << ": " << response << std::endl;
             }
         }
-    } catch (const zmq::error_t& e) {
-        if (m_running.load()) {
-            std::cout << "[ZmqServer] Poll/recv error: " << e.what() << std::endl;
-        }
-    } catch (const std::exception& e) {
-        std::cout << "[ZmqServer] Unexpected error: " << e.what() << std::endl;
+    } 
+    catch (const zmq::error_t& e) 
+    {
+        if (m_running.load())
+            std::cerr << "[ZmqServer] Poll/recv error: " << e.what() << std::endl;
+    } 
+    catch (const std::exception& e) 
+    {
+        std::cerr << "[ZmqServer] Unexpected error: " << e.what() << std::endl;
     }
 }
 
