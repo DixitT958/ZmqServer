@@ -1,5 +1,5 @@
-#include "../include/ZmqServer.hpp"
-#include "../include/MessageProcessor.hpp"
+#include "include/ZmqServer.hpp"
+#include "include/MessageProcessor.hpp"
 #include <iostream>
 #include <thread>
 
@@ -8,10 +8,9 @@ int main() {
     
     try {
         MessageProcessor processor; 
-        ZmqServer server("tcp://localhost:5555");        
-        // kafka server 
-        server.setPollTimeout(50);           
-        server.setThreadAffinity(2);         
+        ZmqServer server("tcp://localhost:5555");
+        server.setPollTimeout(50);
+        server.setThreadAffinity(2);
         
         server.setRequestHandler([&processor](const std::string& request) {
             json response = processor.process(request);

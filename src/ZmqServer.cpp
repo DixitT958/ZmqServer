@@ -5,7 +5,6 @@ ZmqServer::ZmqServer(const std::string& endpoint)
     : m_context(1)
     , m_socket(m_context, zmq::socket_type::router) 
     , m_endpoint(endpoint) {
-    
     std::cout << "[ZmqServer] Created ROUTER socket for: " << endpoint << std::endl;
 }
 
@@ -14,63 +13,29 @@ ZmqServer::~ZmqServer() {
     std::cout << "[ZmqServer] Destroyed" << std::endl;
 }
 
-bool ZmqServer::start() {
-    if (m_running.exchange(true)) {
-        std::cout << "[ZmqServer] Already running" << std::endl;
-        return true;
-    }
-
+bool ZmqServer::onStart() {
     try {
-        m_socket.set(zmq::sockopt::linger, 0);      
-        m_socket.set(zmq::sockopt::rcvtimeo, 100);  
-        m_socket.set(zmq::sockopt::sndtimeo, 1000);  
-        
+        m_socket.set(zmq::sockopt::linger, 0);
+        m_socket.set(zmq::sockopt::rcvtimeo, 100);
+        m_socket.set(zmq::sockopt::sndtimeo, 1000);
         m_socket.bind(m_endpoint);
-        
-        m_workerThread = std::thread(&ZmqServer::runLoop, this);
-        
-        
         std::cout << "[ZmqServer] Started ROUTER on " << m_endpoint << std::endl;
         return true;
-        
     } catch (const std::exception& e) {
         std::cout << "[ZmqServer] Failed to start: " << e.what() << std::endl;
-        m_running = false;
         return false;
     }
 }
 
-void ZmqServer::stop() {
-    if (!m_running.exchange(false)) return;
-
-    std::cout << "[ZmqServer] Stopping..." << std::endl;
-    
-    try {
-        m_socket.close();
-    } catch (...) {}
-    
-    if (m_workerThread.joinable()) {
-        m_workerThread.join();
-    }
-    
-    std::cout << "[ZmqServer] Stopped" << std::endl;
+void ZmqServer::onStop() {
+    try { m_socket.close(); } catch (...) {}
 }
 
 void ZmqServer::runLoop() {
     std::cout << "[ZmqServer] Worker thread started" << std::endl;
-    
-    if (m_coreId >= 0) {
-        try {
-            pinToCore(m_coreId);
-        } catch (const std::exception& e) {
-            std::cout << "[ZmqServer] Failed to pin thread: " << e.what() << std::endl;
-        }
-    }
-
-    while (m_running.load()) {
+    while (isRunning()) {
         processMessages();
     }
-    
     std::cout << "[ZmqServer] Worker thread finished" << std::endl;
 }
 
@@ -147,18 +112,4 @@ void ZmqServer::sendResponse(const std::string& clientId, const std::string& res
     } catch (const zmq::error_t& e) {
         std::cout << "[ZmqServer] Failed to send response: " << e.what() << std::endl;
     }
-}
-
-void ZmqServer::pinToCore(int coreId) {
-    cpu_set_t cpuset;
-    CPU_ZERO(&cpuset);
-    CPU_SET(coreId, &cpuset);
-    
-    int result = pthread_setaffinity_np(m_workerThread.native_handle(), 
-                                       sizeof(cpu_set_t), &cpuset);
-    if (result != 0) {
-        throw std::runtime_error("Failed to set thread affinity");
-    }
-    
-    std::cout << "[ZmqServer] Thread pinned to core " << coreId << std::endl;
 }
